@@ -2,22 +2,21 @@ name: pipeline
 on:
   workflow_dispatch:
     inputs:
-      worker:
-        description: worker url
-        required: true
-      jobs:
-        description: job ids, comma separated
-        required: true
+      worker: { description: worker url, required: true }
+      jobs: { description: segment job ids, comma separated, required: true }
+      stitches: { description: stitch job ids, comma separated, required: true }
 run-name: run ${{ github.run_number }}
 jobs:
   prep:
     runs-on: ubuntu-latest
     outputs:
       list: ${{ steps.m.outputs.list }}
+      st: ${{ steps.m.outputs.st }}
     steps:
       - id: m
         run: |
           echo "list=$(echo '${{ inputs.jobs }}' | tr ',' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "st=$(echo '${{ inputs.stitches }}' | tr ',' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
   work:
     needs: prep
     runs-on: ubuntu-latest
@@ -33,3 +32,30 @@ jobs:
         run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
       - name: run
         run: bash pipeline/run_job.sh "${{ inputs.worker }}" "${{ matrix.job }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seg-${{ matrix.job }}
+          path: /tmp/seg/
+          if-no-files-found: ignore
+          retention-days: 1
+  stitch:
+    needs: [prep, work]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        job: ${{ fromJSON(needs.prep.outputs.st) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/segs
+          merge-multiple: true
+      - name: stitch
+        run: bash pipeline/stitch.sh "${{ inputs.worker }}" "${{ matrix.job }}"
