@@ -1,0 +1,35 @@
+name: pipeline
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: worker url
+        required: true
+      jobs:
+        description: job ids, comma separated
+        required: true
+run-name: run ${{ github.run_number }}
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.m.outputs.list }}
+    steps:
+      - id: m
+        run: |
+          echo "list=$(echo '${{ inputs.jobs }}' | tr ',' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+  work:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        job: ${{ fromJSON(needs.prep.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - name: run
+        run: bash pipeline/run_job.sh "${{ inputs.worker }}" "${{ matrix.job }}"
