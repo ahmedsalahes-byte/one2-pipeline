@@ -17,7 +17,9 @@ if [ "$N" = "1" ]; then
 else
   # Keyframe-aligned time segment: ffmpeg seeks to the keyframe before the cut, then
   # starts the output exactly at the cut with a fresh keyframe, so segments join cleanly.
-  DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC")
+  DUR=""
+  for i in 1 2 3 4 5; do DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null || true); [ -n "$DUR" ] && break; sleep $((i*3)); done
+  [ -n "$DUR" ] || { echo "ffprobe failed for $SRC"; exit 1; }
   # -ss before -i seeks fast; the length is passed as -t so the last segment can never
   # run past the end of the source (which is what killed segment 5).
   read -r SS LEN <<< "$(python3 -c "d=$DUR; a=d*$SEG/$N; b=d*($SEG+1)/$N; print(f'{a:.3f} {max(0.1,b-a):.3f}')")"
