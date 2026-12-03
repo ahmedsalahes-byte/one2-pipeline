@@ -21,27 +21,24 @@ export function plan(start, end, plainSize) {
 // Stream-decrypt an encrypted byte stream covering chunks c0..c1, emit plaintext [start,end].
 export function decryptStream(body, raw, nonce, start, end, plainSize) {
   const { c0 } = plan(start, end, plainSize);
-  let idx = c0, buf = new Uint8Array(0), reader = body.getReader(), out = 0;
-  const want = end - start + 1;
+  let idx = c0, parts = [], have = 0, out = 0; const reader = body.getReader(); const want = end - start + 1;
+  const take = (n) => { const o = new Uint8Array(n); let p = 0; while (p < n) { const h = parts[0]; const k = Math.min(h.length, n - p); o.set(h.subarray(0, k), p); p += k; if (k === h.length) parts.shift(); else parts[0] = h.subarray(k); } have -= n; return o; };
   return new ReadableStream({
     async pull(ctrl) {
       while (true) {
-        const isLastChunk = (idx + 1) * CHUNK >= plainSize;
-        const need = isLastChunk ? (plainSize - idx * CHUNK) + TAG : ECHUNK;
-        if (buf.length >= need) {
-          const pt = await decryptChunk(raw, nonce, idx, buf.subarray(0, need));
-          buf = buf.subarray(need);
-          let a = 0, b = pt.length;
-          if (idx === c0) a = start - c0 * CHUNK;
-          const remaining = want - out;
-          if (b - a > remaining) b = a + remaining;
+        const isLast = (idx + 1) * CHUNK >= plainSize;
+        const need = isLast ? (plainSize - idx * CHUNK) + TAG : ECHUNK;
+        if (have >= need) {
+          const pt = await decryptChunk(raw, nonce, idx, take(need));
+          let a = 0, b = pt.length; if (idx === c0) a = start - c0 * CHUNK;
+          const remaining = want - out; if (b - a > remaining) b = a + remaining;
           ctrl.enqueue(pt.subarray(a, b)); out += b - a; idx++;
           if (out >= want) { ctrl.close(); reader.cancel().catch(() => {}); }
           return;
         }
         const { done, value } = await reader.read();
         if (done) { if (out >= want) return ctrl.close(); return ctrl.error(new Error('short body')); }
-        const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+        parts.push(value); have += value.length;
       }
     },
     cancel() { reader.cancel().catch(() => {}); },
