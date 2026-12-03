@@ -13,7 +13,7 @@ const size = fs.statSync(inp).size, out = `/tmp/enc-${q}.bin`;
 const esize = fs.statSync(out).size; if (esize !== encSize(size)) throw new Error('size mismatch');
 const fd = fs.openSync(out, 'r');
 const src = { size: esize, hash, read: async (o, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, o); return b; } };
-const name = `${title}-${q}.bin`; const copies = []; const LINKS = +(process.env.ONE_LINKS || 10);
+const name = `${title}-${q}.bin`; const copies = []; const LINKS = +(process.env.ONE_LINKS || 20);
 for (const s of slot) { let ok = false;
   for (let t = 0; t < 3 && !ok; t++) { try {
     const qk = await mf.upload(s.tok, s.folder, name, src);
@@ -27,4 +27,5 @@ for (const s of slot) { let ok = false;
 fs.closeSync(fd); fs.unlinkSync(out);
 if (!copies.length) throw new Error('no copy uploaded');
 const r = await fetch(`${W}/commit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job, secret, q, size, key: raw.toString('hex'), nonce: nonce.toString('hex'), ct, copies }) });
-console.log('commit', r.status, 'copies', copies.length, 'quality', q);
+const body = await r.text(); console.log('commit', r.status, 'copies', copies.length, 'quality', q, body.slice(0, 200));
+if (!r.ok) throw new Error('commit failed ' + r.status + ' ' + body.slice(0, 160));
