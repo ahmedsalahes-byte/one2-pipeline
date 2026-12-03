@@ -18,11 +18,12 @@ else
   # Keyframe-aligned time segment: ffmpeg seeks to the keyframe before the cut, then
   # starts the output exactly at the cut with a fresh keyframe, so segments join cleanly.
   DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC")
-  SS=$(python3 -c "print(f'{$DUR*$SEG/$N:.3f}')")
-  TO=$(python3 -c "print(f'{$DUR*($SEG+1)/$N:.3f}')")
-  echo "segment $SS to $TO of $DUR"
-  if [ "$H" = "0" ]; then ffmpeg -nostdin -loglevel error -y -ss "$SS" -to "$TO" -i "$SRC" -c copy -avoid_negative_ts make_zero /tmp/out.mp4
-  else ffmpeg -nostdin -loglevel error -y -ss "$SS" -to "$TO" -i "$SRC" -vf "scale=-2:min(ih\,$H)" -c:v libx264 -preset veryfast -crf 24 -c:a aac -b:a 96k -force_key_frames "expr:gte(t,n_forced*2)" -avoid_negative_ts make_zero /tmp/out.mp4; fi
+  # -ss before -i seeks fast; the length is passed as -t so the last segment can never
+  # run past the end of the source (which is what killed segment 5).
+  read -r SS LEN <<< "$(python3 -c "d=$DUR; a=d*$SEG/$N; b=d*($SEG+1)/$N; print(f'{a:.3f} {max(0.1,b-a):.3f}')")"
+  echo "segment $SEG starts $SS length $LEN of $DUR"
+  if [ "$H" = "0" ]; then ffmpeg -nostdin -loglevel error -y -ss "$SS" -t "$LEN" -i "$SRC" -c copy -avoid_negative_ts make_zero /tmp/out.mp4
+  else ffmpeg -nostdin -loglevel error -y -ss "$SS" -t "$LEN" -i "$SRC" -vf "scale=-2:min(ih\,$H)" -c:v libx264 -preset veryfast -crf 24 -c:a aac -b:a 96k -force_key_frames "expr:gte(t,n_forced*2)" -avoid_negative_ts make_zero /tmp/out.mp4; fi
 fi
 if [ "$N" != "1" ]; then
   # segment jobs hand their piece to the stitch job through a build artifact
