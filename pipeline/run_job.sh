@@ -18,7 +18,18 @@ else
   # Keyframe-aligned time segment: ffmpeg seeks to the keyframe before the cut, then
   # starts the output exactly at the cut with a fresh keyframe, so segments join cleanly.
   DUR=""
-  for i in 1 2 3 4 5; do DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null || true); [ -n "$DUR" ] && break; sleep $((i*3)); done
+  # The source host throttles when many jobs probe it at once, so retry, then fall back to
+  # probing only the first few MB (the container header carries the duration).
+  for i in 1 2 3 4 5 6 7 8; do
+    DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null || true)
+    [ -n "$DUR" ] && break
+    sleep $((i*4))
+  done
+  if [ -z "$DUR" ]; then
+    echo "probe retry via header download"
+    curl -sfL --retry 4 --retry-all-errors -r 0-8388607 -o /tmp/head.bin "$SRC" || true
+    [ -s /tmp/head.bin ] && DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/head.bin 2>/dev/null || true)
+  fi
   [ -n "$DUR" ] || { echo "ffprobe failed for $SRC"; exit 1; }
   # -ss before -i seeks fast; the length is passed as -t so the last segment can never
   # run past the end of the source (which is what killed segment 5).
