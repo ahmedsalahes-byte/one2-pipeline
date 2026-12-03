@@ -13,9 +13,16 @@ const size = fs.statSync(inp).size, out = `/tmp/enc-${q}.bin`;
 const esize = fs.statSync(out).size; if (esize !== encSize(size)) throw new Error('size mismatch');
 const fd = fs.openSync(out, 'r');
 const src = { size: esize, hash, read: async (o, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, o); return b; } };
-const name = `${title}-${q}.bin`; const copies = [];
+const name = `${title}-${q}.bin`; const copies = []; const LINKS = +(process.env.ONE_LINKS || 10);
 for (const s of slot) { let ok = false;
-  for (let t = 0; t < 3 && !ok; t++) { try { const qk = await mf.upload(s.tok, s.folder, name, src); const dl = await mf.links(s.tok, qk); copies.push({ a: s.a, qk, dl }); ok = true; } catch (e) { console.log('upload retry', s.a, String(e.message).slice(0, 80)); } }
+  for (let t = 0; t < 3 && !ok; t++) { try {
+    const qk = await mf.upload(s.tok, s.folder, name, src);
+    // Each get_links call returns a different direct link and every link has its own
+    // transfer quota, so we store a list and let the Worker rotate through it.
+    const dls = [];
+    for (let k = 0; k < LINKS; k++) { try { const l = await mf.links(s.tok, qk); if (l && !dls.includes(l)) dls.push(l); } catch (e) {} }
+    copies.push({ a: s.a, qk, dl: dls[0] || '', dls }); ok = true;
+  } catch (e) { console.log('upload retry', s.a, String(e.message).slice(0, 80)); } }
 }
 fs.closeSync(fd); fs.unlinkSync(out);
 if (!copies.length) throw new Error('no copy uploaded');
