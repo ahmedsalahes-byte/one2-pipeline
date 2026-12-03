@@ -1,0 +1,17 @@
+name: relink
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: worker url
+        required: true
+      job:
+        description: relink job id
+        required: true
+jobs:
+  relink:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: node pipeline/relink.mjs "${{ inputs.worker }}" "${{ inputs.job }}"
