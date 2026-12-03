@@ -29,7 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ffmpeg
-        run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+        run: |
+          command -v ffmpeg >/dev/null && exit 0
+          timeout 240 sudo apt-get install -y -qq ffmpeg && exit 0
+          # apt can hang when many jobs start at once; fall back to a static build
+          curl -sfL --retry 5 -o /tmp/ff.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+          mkdir -p /tmp/ff && tar -xJf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
+          sudo cp /tmp/ff/ffmpeg /tmp/ff/ffprobe /usr/local/bin/
       - name: run
         run: bash pipeline/run_job.sh "${{ inputs.worker }}" "${{ matrix.job }}"
       - uses: actions/upload-artifact@v4
@@ -52,7 +58,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ffmpeg
-        run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+        run: |
+          command -v ffmpeg >/dev/null && exit 0
+          timeout 240 sudo apt-get install -y -qq ffmpeg && exit 0
+          # apt can hang when many jobs start at once; fall back to a static build
+          curl -sfL --retry 5 -o /tmp/ff.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+          mkdir -p /tmp/ff && tar -xJf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
+          sudo cp /tmp/ff/ffmpeg /tmp/ff/ffprobe /usr/local/bin/
       - uses: actions/download-artifact@v4
         with:
           path: /tmp/segs
