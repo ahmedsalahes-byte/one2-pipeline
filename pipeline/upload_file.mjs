@@ -1,0 +1,23 @@
+// Runner step: encrypt a file, upload it to every slot account, report to the Worker. Secrets never printed.
+import fs from 'fs'; import crypto from 'crypto';
+import { CHUNK, encryptChunk, encSize } from './crypt.mjs';
+import * as mf from './mf.mjs';
+const [, , W, job, inp, ct = 'video/mp4'] = process.argv;
+const { slot, title, secret, q } = JSON.parse(fs.readFileSync(process.env.SLOTFILE, 'utf8'));
+const raw = crypto.randomBytes(32), nonce = crypto.randomBytes(8);
+const size = fs.statSync(inp).size, out = `/tmp/enc-${q}.bin`;
+{ const fd = fs.openSync(inp, 'r'), od = fs.openSync(out, 'w'), buf = Buffer.alloc(CHUNK); let i = 0, pos = 0, n;
+  const h = crypto.createHash('sha256');
+  while (pos < size) { n = fs.readSync(fd, buf, 0, CHUNK, pos); const c = await encryptChunk(raw, nonce, i++, buf.subarray(0, n)); fs.writeSync(od, c); h.update(c); pos += n; }
+  fs.closeSync(fd); fs.closeSync(od); var hash = h.digest('hex'); }
+const esize = fs.statSync(out).size; if (esize !== encSize(size)) throw new Error('size mismatch');
+const fd = fs.openSync(out, 'r');
+const src = { size: esize, hash, read: async (o, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, o); return b; } };
+const name = `${title}-${q}.bin`; const copies = [];
+for (const s of slot) { let ok = false;
+  for (let t = 0; t < 3 && !ok; t++) { try { const qk = await mf.upload(s.tok, s.folder, name, src); const dl = await mf.links(s.tok, qk); copies.push({ a: s.a, qk, dl }); ok = true; } catch (e) { console.log('upload retry', s.a, String(e.message).slice(0, 80)); } }
+}
+fs.closeSync(fd); fs.unlinkSync(out);
+if (!copies.length) throw new Error('no copy uploaded');
+const r = await fetch(`${W}/commit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job, secret, q, size, key: raw.toString('hex'), nonce: nonce.toString('hex'), ct, copies }) });
+console.log('commit', r.status, 'copies', copies.length, 'quality', q);
